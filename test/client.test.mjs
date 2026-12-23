@@ -142,8 +142,8 @@ test('reset restores both protocols and revokes background/storage options',asyn
   const resets=r.all.filter(x=>x.type==='button'&&x.children.includes(r.dictionary.resetDefaults))
   assert.equal(resets.length,1)
   await resets[0].props.onClick()
-  assert.equal(r.writes.length,15)
-  assert.deepEqual(Object.fromEntries(r.writes),{showInModelPicker:true,reasoning:'medium',longDecode:true,maxTokens:65536,contextWindow:1048576,googleProtocol:'generate-content',vertexProtocol:'generate-content',interactionsBackground:false,allowInteractionStorage:false,interactionsToolRetrieval:'explicit',allowGeminiFilesApi:false,retainRawResponses:false,googleServiceTier:'standard',vertexServiceTier:'standard',vertexPaygoOnly:false})
+  assert.equal(r.writes.length,16)
+  assert.deepEqual(Object.fromEntries(r.writes),{showInModelPicker:true,reasoning:'medium',longDecode:true,maxTokens:65536,contextWindow:1048576,googleProtocol:'generate-content',vertexProtocol:'generate-content',interactionsBackground:false,allowInteractionStorage:false,vertexIncremental:false,interactionsToolRetrieval:'explicit',allowGeminiFilesApi:false,retainRawResponses:false,googleServiceTier:'standard',vertexServiceTier:'standard',vertexPaygoOnly:false})
   await r.close()
 })
 test('incompatible Vertex budget is visibly warned, never silently clamped',async()=>{
@@ -320,10 +320,10 @@ test('tier writes use the real revision-fenced ConfigFormController and Host sch
     try {
       await panel.mount()
       await button(panel.draw(),r.dictionary.resetDefaults).props.onClick()
-      // 重置仍逐字段提交：含 interactionsToolRetrieval 与 allowGeminiFilesApi 共 15 次写，且都不再出现 proxy* 字段。
+      // 重置仍逐字段提交：含 interactionsToolRetrieval 与 allowGeminiFilesApi 共 16 次写，且都不再出现 proxy* 字段。
       const resetOps=calls.slice(3).flatMap(call=>call.ops.map(op=>op.path[0]))
-      assert.equal(calls.length,18)
-      assert.deepEqual(resetOps.sort(),['allowGeminiFilesApi','allowInteractionStorage','contextWindow','googleProtocol','googleServiceTier','interactionsBackground','interactionsToolRetrieval','longDecode','maxTokens','reasoning','retainRawResponses','showInModelPicker','vertexPaygoOnly','vertexProtocol','vertexServiceTier'].sort())
+      assert.equal(calls.length,19)
+      assert.deepEqual(resetOps.sort(),['allowGeminiFilesApi','allowInteractionStorage','contextWindow','googleProtocol','googleServiceTier','interactionsBackground','interactionsToolRetrieval','longDecode','maxTokens','reasoning','retainRawResponses','showInModelPicker','vertexIncremental','vertexPaygoOnly','vertexProtocol','vertexServiceTier'].sort())
       assert.equal(Object.keys(controller.getSnapshot().value).some(key=>key.startsWith('proxy')),false)
     } finally { panel.close() }
 
@@ -742,7 +742,7 @@ test('settings expose no dedicated reverse-proxy surface after removal',async()=
     }finally{panel.close();await r.close()}
   }
   assert.equal(Object.keys(Config({})).some(key=>key.startsWith('proxy')),false)
-  assert.equal(Object.keys(Config({})).length,15)
+  assert.equal(Object.keys(Config({})).length,16)
 })
 
 const toolRetrievalGroup=r=>r.all.find(x=>x.props['data-tool-retrieval-field']==='interactionsToolRetrieval')
@@ -938,4 +938,14 @@ test('UI copy, locales, and package metadata advertise 8 active models and note 
       assert.match(d.route, /(?:已废弃兼容|Deprecated compat).*gemini-4-argon.*gemini-4-argon-google.*gemini-4-carbon/i)
     } finally { await r.close() }
   }
+})
+
+test('incremental Vertex mode is explicitly selected after storage consent',async()=>{
+  assert.equal(Config({}).vertexIncremental.get(),false)
+  const r=render({vertexProtocol:'interactions',allowInteractionStorage:true})
+  const toggle=r.all.find(x=>x.props['aria-labelledby']==='argon-incremental-label')
+  assert.equal(toggle.props['aria-checked'],false)
+  await toggle.props.onClick()
+  assert.deepEqual(r.writes,[['vertexIncremental',true]])
+  await r.close()
 })

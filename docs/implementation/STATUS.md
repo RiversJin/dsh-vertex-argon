@@ -7,6 +7,20 @@
 - **前版验证状态**：2026-12-13，Windows + Node.js `v24.12.0` + DSH 0.3 RC1，兼容性专项 28/28 通过。用相同测试对照 `v2.6.2`：全量 767 项，失败从 72 项降至 50 项，新增失败 0 项，跳过 0 项。剩余为界面、签名回放、错误响应和生命周期等既有用例，不能据此宣称全量通过。未向云端模型发请求。
 - **历史结果**：`v2.6.2` 的 `store: false` 修复在 2026-12-12 当时的环境下曾通过 830 项离线测试；与本轮宿主和测试集合不同。
 
+## Fork 验证记录 · 2026-12-24
+
+本分支使用 Node.js 24.21.0 和 DSH 0.2.1-rc.5 的现有依赖，先加载 offline-guard，再加载 host-loader。8 个测试文件中选取的 65 个离线用例通过，包含 12 个 Vertex 历史复用用例。使用现有 React 和 React DOM 18.3.1 运行真实设置控制器测试。未运行全部上游用例，未安装到线上 profile，未调用 Google。
+
+- 256 KiB 合成纯文本的三轮 JSON 请求体分别为 262418、313、313 字节，实际输出取决于工具、系统提示和新输入长度。该数字不代表网络延迟。
+- 已覆盖工具结果、图片、开发者指令、历史编辑、分支、压缩、关闭存储或增量开关后的全量路径。仅在本地模拟过期引用和网络中断，检查回退、重建链路以及默认重试策略。
+- 用 `npm pack --offline --ignore-scripts` 检查打包文件，在离线守卫下加载解包后的入口并验证开关默认值。
+
+要复现核心测试，设置 `DSH_TEST_HOST_ROOT` 指向已有 DSH 运行时，再运行
+
+```sh
+node --experimental-transform-types --import ./test/offline-guard.mjs --import ./test/host-loader.mjs --test test/vertex-history.test.mjs
+```
+
 ## v2.7.0：Gemini Helium（2026-12-19，Asia/Shanghai）
 
 - 目标：在 `5b6824e`（2.6.3）基础上新增双端 Helium，仅用正式型号，保留旧模型原有路由。正式型号与资料见[主文档](<../../README.md#gemini-helium型号与配置>)。以下插件回归使用离线请求替身；单独的官方 API 直测见下节。

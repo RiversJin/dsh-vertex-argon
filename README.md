@@ -1,5 +1,17 @@
 # Gemini 4 Adapter
 
+## Fork 功能 · Vertex 增量续聊
+
+这个分支基于上游 2.7.0，新增默认关闭的 `vertexIncremental`。使用本仓库代码或从本仓库打包的文件。直接安装 npm 上游 2.7.0 不包含此功能。
+
+1. 配置下方的 Vertex 模型和凭据，选择 **Gemini 4 Adapter** 分组中的模型。
+2. 在插件设置中选择 Vertex 协议 `interactions` 和标准服务层级。关闭后台执行，将单次输出上限设为 65,536 或更低。
+3. 确认可接受[Google 的会话存储规则](https://docs.cloud.google.com/gemini/platform/models/capabilities/interactions/developer-guide)后，打开 **允许 Interactions 在 Google 端存储任务数据** 和 **Vertex 增量续聊**。存储许可由两个 Interactions 通道共用，Google 默认保留交互记录 7 天。关闭增量续聊只停用 ID 复用，撤销存储许可需单独操作，已有云端记录不会随之删除。
+
+首轮发送完整历史。后续轮次保留当轮系统指令、工具定义和生成参数，历史匹配时只上传 `previous_interaction_id` 和新输入（含工具结果）。本地仍会构建并核对完整请求。此优化减少上传量，历史上下文仍参与[输入 token 计费](https://docs.cloud.google.com/gemini/platform/models/capabilities/send-chat-prompts-gemini)。可在诊断面板的 Debug 表格中比较连续请求的 `bodyBytes`（JSON 请求体字节数）。
+
+每个插件实例在内存中保留最多 128 个会话条目，超过 6 天不再复用。插件重启、设置变化、分支切换、历史编辑或压缩导致匹配失效时重新发送本地历史。收到明确的过期 ID 拒绝后最多回退一次。若提交后网络中断且无法确认执行结果，插件返回 `ARGON_VERTEX_OUTCOME_UNKNOWN`，请核对云端记录后再决定是否重发。
+
 ![Gemini 4 Adapter](<icon.svg>)
 
 **面向 [DeepSeek Harness](<https://github.com/deepseek-ai/deepseek-harness>) 的 Google 官方双通道（Vertex AI + Gemini Developer API）Gemini 4 适配器，原生支持 Carbon、Hydrogen、Neon 和 Helium 四款模型、最多八个入口（已废弃的 `gemini-4-argon` 自动兼容路由至 `gemini-4-carbon`）、GenerateContent / Interactions 双协议、65K+ 多跳长解码与请求级诊断。**
@@ -9,7 +21,7 @@
 - **运行要求**：DSH `>=0.2.0-rc.2`，Node.js `^22.19.0 || >=24.0.0`（见 [package.json](<package.json>)）
 - **图片输入**：DSH 0.3 RC1 下，GenerateContent 按 20 MiB Base64 总预算分摊 20 份，单图预览上限为 768 KiB；Interactions 仍按长边 2048 像素、单图 1 MiB 处理，不改变已保存的原图。
 
-[快速开始](<#快速开始>) · [双官方通道与八个模型入口](<#双官方通道与八个模型入口>) · [GenerateContent 长解码](<#generatecontent长解码与四项韧性机制>) · [Interactions 韧性、mid-conversation 热更新与 Tool Retrieval](<#interactions韧性加固原生-mid-conversation-热更新与-tool-retrieval>) · [Gemini API 文件切片](<#gemini-api-显式文件切片>) · [配置速查](<#完整配置15-项>) · [诊断与工具](<#gemini-4-诊断与-argon_inspect-工具>) · [长解码实测参考](<#历史实测参考奥德赛七号全年舰长日志>)
+[快速开始](<#快速开始>) · [双官方通道与八个模型入口](<#双官方通道与八个模型入口>) · [GenerateContent 长解码](<#generatecontent长解码与四项韧性机制>) · [Interactions 韧性、mid-conversation 热更新与 Tool Retrieval](<#interactions韧性加固原生-mid-conversation-热更新与-tool-retrieval>) · [Gemini API 文件切片](<#gemini-api-显式文件切片>) · [配置速查](<#完整配置16-项>) · [诊断与工具](<#gemini-4-诊断与-argon_inspect-工具>) · [长解码实测参考](<#历史实测参考奥德赛七号全年舰长日志>)
 
 ---
 
@@ -29,7 +41,9 @@
 
 ### 1. 安装插件
 
-在 DSH 对话中直接请求安装：
+本分支可在仓库根目录执行 `npm pack --ignore-scripts`，再把生成的本地包交给目标 DSH profile 的插件管理器。请先保留现有模型路由供回退。
+
+以下两种命令用于安装上游发布版。
 
 ```text
 请用 plugin_manager 的 install_bundle 安装 dsh-vertex-argon
@@ -149,7 +163,7 @@ Interactions 协议除云端后台恢复（`creating` 预写锁、`last_event_id
 
 ---
 
-## 完整配置：15 项
+## 完整配置：16 项
 
 以下为 [index.js](<index.js>) 定义的全部实时生效配置（UI 设置面板见 [client.js](<client.js>)）：
 
@@ -165,6 +179,7 @@ Interactions 协议除云端后台恢复（`creating` 预写锁、`last_event_id
 | 协议与服务层级 | `googleServiceTier` | `standard` | `standard` / `flex` / `priority`（仅作用于 Gemini API） |
 | 协议与服务层级 | `vertexServiceTier` | `standard` | `standard` / `flex` / `priority`（受下方能力矩阵约束） |
 | 协议与服务层级 | `vertexPaygoOnly` | `false` | 仅为 Vertex AI GenerateContent 附加 PayGo 共享池请求头 |
+| Vertex 增量续聊 | `vertexIncremental` | `false` | 复用同一会话上一轮的 ID，仅在允许存储的 Vertex 前台 Interactions 生效 |
 | Interactions 后台、工具检索与文件切片 | `allowInteractionStorage` | `false` | 允许向 Google 发送 `store: true` 云端存储许可（后台模式前置条件） |
 | Interactions 后台、工具检索与文件切片 | `interactionsBackground` | `false` | 启用 Interactions 云端后台执行与断点恢复 |
 | Interactions 后台、工具检索与文件切片 | `interactionsToolRetrieval` | `explicit` | `off` / `explicit` / `auto`；仅 Gemini API + Interactions `v1beta` 下的四款活跃模型（Carbon / Hydrogen / Neon / Helium）生效；三档都保留 `systemPromptUpdate` / `toolUpdate: 'in-history'` 门控，`off` 只关闭 `tool_search` 与 `defer_loading` / `short_description`；Vertex AI 与显式锁定 `/v1/interactions` 的自定义网关自动回退全量加载 |

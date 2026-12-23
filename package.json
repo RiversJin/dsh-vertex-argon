@@ -35,6 +35,7 @@
     "google-connection.js",
     "interaction-transport.js",
     "interaction-state.js",
+    "vertex-history.js",
     "interaction-lifecycle.js",
     "service-level.js",
     "google-signatures.js",

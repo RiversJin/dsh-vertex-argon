@@ -188,6 +188,8 @@ window.__ModuleLoader__.load({
         effectiveBudget: '静态有效配置上限（含历史安全预留）',
         effectiveClampedHint: '（长解码已关闭，有效上限 ≤ 65,536 且受窗口预留限制，原配置值保留）',
         interactionsTitle: '4. Interactions 存储许可、后台执行、工具检索与文件切片',
+        incrementalLabel: 'Vertex 增量续聊',
+        incrementalHint: '仅在前台 Vertex Interactions 中生效，需要允许 Google 存储对话。历史匹配时发送上一轮 ID 和新增内容，历史变化或 ID 失效时重新上传。关闭此项不会撤销存储许可。',
         storageLabel: '允许 Interactions 在 Google 端存储任务数据',
         storageHint: '采用 Interactions 的通道共用此许可。任何后台执行都须先授权存储（store: true）；关闭只影响新请求，不删除已有云端记录，也不等于所有平台零留存。',
         backgroundLabel: 'Interactions 后台执行',
@@ -280,6 +282,8 @@ window.__ModuleLoader__.load({
         effectiveBudget: 'Static effective budget cap (with history reserve)',
         effectiveClampedHint: ' (Long Decode is off; effective cap is ≤ 65,536 and bounded by window reserve while keeping your configured value)',
         interactionsTitle: '4. Interactions Storage, Background, Tool Retrieval & File Slicing',
+        incrementalLabel: 'Incremental Vertex conversations',
+        incrementalHint: 'Requires foreground Vertex Interactions and Google storage consent. Matching history uses the previous ID plus new input. Changed history or expired IDs require a full upload. Switching this off keeps storage consent unchanged.',
         storageLabel: 'Allow Google to store Interactions task data',
         storageHint: 'Shared by routes using Interactions. All background execution requires explicit storage consent (store: true). Disabling affects future requests only; it neither deletes existing cloud records nor guarantees zero retention on every platform.',
         backgroundLabel: 'Interactions background execution',
@@ -900,7 +904,7 @@ window.__ModuleLoader__.load({
         ['cacheHitRate', t('inspectorCacheHitRate'), reportedCacheHit],
       ]
       if (record.hopCount > 1) fields.push(['billedCacheHitRate', t('inspectorCumulativeCacheHitRate'), billedCacheHit])
-      const columns = ['hopIndex', 'trigger', 'status', 'streamErrorStatus', 'errorPhase', 'backoffDelayMs', 'chunkCount', 'hasCheckpoint', 'finishReason', 'errorCodes', 'durationMs', 'cacheHitRate']
+      const columns = ['hopIndex', 'trigger', 'bodyBytes', 'status', 'streamErrorStatus', 'errorPhase', 'backoffDelayMs', 'chunkCount', 'hasCheckpoint', 'finishReason', 'errorCodes', 'durationMs', 'cacheHitRate']
       const watermark = [
         ['In', tokenText(u.reportedInputTokens)],
         ['Cache', tokenText(u.reportedCacheTokens)],
@@ -1174,6 +1178,7 @@ window.__ModuleLoader__.load({
       const vertexProtocol = val.vertexProtocol || 'generate-content'
       const background = val.interactionsBackground === true
       const allowStorage = val.allowInteractionStorage === true
+      const incremental = val.vertexIncremental === true
       const toolRetrieval = TOOL_RETRIEVAL_MODES.includes(val.interactionsToolRetrieval) ? val.interactionsToolRetrieval : 'explicit'
       const allowFilesApi = val.allowGeminiFilesApi === true
       const retainRaw = val.retainRawResponses === true
@@ -1224,9 +1229,10 @@ window.__ModuleLoader__.load({
           const ok9 = await setField('allowInteractionStorage', false)
           const ok14 = await setField('interactionsToolRetrieval', 'explicit')
           const ok15 = await setField('allowGeminiFilesApi', false)
+          const resetIncremental = await setField('vertexIncremental', false)
           const ok10 = await setField('retainRawResponses', false)
           if (!alive.current) return
-          setNotice(ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9 && ok10 && ok11 && ok12 && ok13 && ok14 && ok15 ? 'saved' : 'error')
+          setNotice(ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ok8 && ok9 && ok10 && ok11 && ok12 && ok13 && ok14 && ok15 && resetIncremental ? 'saved' : 'error')
         } catch { if (alive.current) setNotice('error') }
         finally { writing.current = false; if (alive.current) setPending(false) }
       }
@@ -1402,6 +1408,16 @@ window.__ModuleLoader__.load({
             }, t(allowStorage ? 'longDecodeOn' : 'longDecodeOff')),
           ),
           h('p', { className: 'muted' }, t('storageHint')),
+          h('div', { className: 'row', style: { marginTop: '12px' } },
+            h('strong', { id: 'argon-incremental-label' }, t('incrementalLabel')),
+            h('button', {
+              type: 'button', role: 'switch', 'aria-checked': incremental,
+              'aria-labelledby': 'argon-incremental-label',
+              disabled: disabled || (!incremental && (!allowStorage || background || vertexProtocol !== 'interactions')),
+              onClick: () => updateField('vertexIncremental', !incremental),
+            }, t(incremental ? 'longDecodeOn' : 'longDecodeOff')),
+          ),
+          h('p', { className: 'muted' }, t('incrementalHint')),
           h('div', { className: 'row', style: { marginTop: '12px' } },
             h('strong', { id: 'argon-background-label' }, t('backgroundLabel')),
             h('button', {

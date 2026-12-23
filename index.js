@@ -1,4 +1,5 @@
 import { shared } from './runtime.js'
+import { VertexHistory } from './vertex-history.js'
 import { createInteractionStateHub, interactionStateDomain } from './interaction-state.js'
 import { SERVICE_TIERS } from './service-level.js'
 import { createResponseHub, responseDomain } from './response-store.js'
@@ -48,6 +49,7 @@ export const Config = z.object({
   allowGeminiFilesApi: z.boolean().default(false).volatile(),
   interactionsBackground: z.boolean().default(false).volatile(),
   allowInteractionStorage: z.boolean().default(false).volatile(),
+  vertexIncremental: z.boolean().default(false).volatile(),
   interactionsToolRetrieval: z.union(['off', 'explicit', 'auto']).default('explicit').volatile(),
   contextWindow: z.number().step(1).min(1).max(1048576).default(1048576).volatile(),
   maxTokens: z.number().step(1).min(1).max(MAX_LONG_DECODE_TOKENS).default(MAX_SINGLE_CALL_TOKENS).volatile(),
@@ -195,7 +197,8 @@ export function apply(ctx, config) {
     }
   })
   const recordDiagnostic = record => hub.record(record)
-  const adapter = createArgonAdapter(ctx, () => config, undefined, undefined, recordDiagnostic, taskHub, responseHub, undefined, fileSliceHub)
+  const vertexHistory = new VertexHistory()
+  const adapter = createArgonAdapter(ctx, () => config, undefined, undefined, recordDiagnostic, taskHub, responseHub, undefined, fileSliceHub, vertexHistory)
   const unpatchPiAi = installGemini4PiAiPatch(recordDiagnostic, () => config, responseHub)
   let registration
   try {
@@ -204,6 +207,7 @@ export function apply(ctx, config) {
       try {
         registration?.()
       } finally {
+        vertexHistory.clear()
         unpatchPiAi()
       }
     })
@@ -278,6 +282,7 @@ export function apply(ctx, config) {
         fileSliceHub.revokeConsent()
       }
       if (nextSnap === lastSnap && !sliceToolSyncFailed) return
+      if (nextSnap !== lastSnap) vertexHistory.clear()
       const synced = syncSliceTools()
       if (synced) lastSnap = nextSnap
       if (typeof registration?.replace === 'function') registration.replace([PROVIDER])

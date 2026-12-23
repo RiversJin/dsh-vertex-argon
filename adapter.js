@@ -1084,6 +1084,8 @@ export function resolveConfigValues(raw = {}) {
   if (typeof vertexPaygoOnly !== 'boolean') throw new LlmError('Vertex PayGo-only selection must be a boolean.', 'INVALID_CONFIG')
   const interactionsBackground = readVal(source?.interactionsBackground) ?? false
   const allowInteractionStorage = readVal(source?.allowInteractionStorage) ?? false
+  const vertexIncremental = readVal(source?.vertexIncremental) ?? false
+  if (typeof vertexIncremental !== 'boolean') throw new LlmError('Vertex incremental mode must be a boolean.', 'INVALID_CONFIG')
   if (typeof interactionsBackground !== 'boolean' || typeof allowInteractionStorage !== 'boolean') throw new LlmError('Interactions background/storage consent must be explicit booleans.', 'INVALID_CONFIG')
   const rawToolRetrieval = readVal(source?.interactionsToolRetrieval)
   const interactionsToolRetrieval = rawToolRetrieval === undefined ? DEFAULT_TOOL_RETRIEVAL_MODE : rawToolRetrieval
@@ -1121,6 +1123,7 @@ export function resolveConfigValues(raw = {}) {
     allowGeminiFilesApi,
     interactionsBackground,
     allowInteractionStorage,
+    vertexIncremental,
     interactionsToolRetrieval,
     routes: source?.routes,
   }
@@ -1348,7 +1351,7 @@ export function createConfiguredInteractionQuery(ctx, configInput) {
 
 // Optional constructor-owned format is for an explicit auxiliary result request;
 // it is not a user default or a hidden extension of Host GenerateOptions.
-export function createArgonAdapter(ctx, configInput, nativeVertex = googleVertexProvider(), nativeGoogle = googleProvider(), recordDiagnostic, taskHub, responseHub, structuredOutput, fileSliceHub) {
+export function createArgonAdapter(ctx, configInput, nativeVertex = googleVertexProvider(), nativeGoogle = googleProvider(), recordDiagnostic, taskHub, responseHub, structuredOutput, fileSliceHub, vertexHistory) {
   assertPreparedStructuredOutput(structuredOutput)
   resolveConfigValues(configInput)
   const environment = launchEnvironmentOf(ctx)
@@ -1383,6 +1386,7 @@ export function createArgonAdapter(ctx, configInput, nativeVertex = googleVertex
       vp: cfg.vertexProtocol,
       background: cfg.interactionsBackground,
       storage: cfg.allowInteractionStorage,
+      incremental: cfg.vertexIncremental,
       tr: cfg.interactionsToolRetrieval,
       gt: cfg.googleServiceTier,
       vt: cfg.vertexServiceTier,
@@ -1488,6 +1492,6 @@ export function createArgonAdapter(ctx, configInput, nativeVertex = googleVertex
     const cfg = resolveConfigValues(configInput)
     return { ...cfg, routes: detectPiAiArgonRoutes(ctx, cfg.routes) }
   }
-  const interactionHandler = createInteractionsHandler({ ctx, GoogleGenAI, resolveSecret, getRoutes: cfg => cfg.routes, taskHub, recordDiagnostic, responseHub, structuredOutput, fileSliceHub, getLiveConfig: configSnapshot })
+  const interactionHandler = createInteractionsHandler({ ctx, GoogleGenAI, resolveSecret, getRoutes: cfg => cfg.routes, taskHub, recordDiagnostic, responseHub, structuredOutput, fileSliceHub, vertexHistory, getLiveConfig: configSnapshot })
   return new ArgonAdapter(inner, () => configSnapshot().showInModelPicker, interactionHandler, configSnapshot)
 }

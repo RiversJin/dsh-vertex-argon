@@ -94,6 +94,12 @@ Continue and provide the final response or tool call.
 - [interaction-query.js](<../../interaction-query.js>) 只执行已知 ID 的单次 `GET`，使用所选路由的当前凭据。查询仍仅接受 `google-vertex` / `google-generative-ai` 两条官方通道。
 - 查询不生成、不取消、不执行返回的工具。`query-response` 必须保留，用于读取 `query` 的临时分页结果。
 
+### Fork 的前台 Vertex 增量模式
+
+仅在同时启用 `vertexIncremental`、`allowInteractionStorage` 的前台 Vertex Interactions 聊天中考虑使用上一轮 ID。只有已验证的完成或工具调用终态能建立下一轮的引用。保留本地全量请求直到本次生成结束，便于切回本地历史。增量后缀只允许 `user_input` 和 `function_result`。
+
+仅在带父 ID 的 create 尚未收到流、交互 ID 或任何输出时，允许对 404、410 或指向 `previous_interaction_id` 的 400 回退全量一次。明确的 `MODEL_NOT_FOUND` 不触发回退。网络结果不明时不重发，已知 ID 的同轮 SSE 断点续读沿用原有处理。默认 DSH 重试策略不会自动重试 `ARGON_VERTEX_OUTCOME_UNKNOWN`。
+
 ### 4.1 非 2xx 安全错误提取与重试退避
 
 - [interaction-transport.js](<../../interaction-transport.js>) 在 HTTP 非 2xx 分支通过 `readBoundedJson(response, 65536)` 尝试解析错误 JSON（读取失败或超限时静默兜底，绝不抛二次解析异常）。

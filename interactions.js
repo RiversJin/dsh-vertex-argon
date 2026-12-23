@@ -249,6 +249,7 @@ export async function* streamInteractions(options, settings) {
   const signal = options.signal, transport = settings.transport
   const phaseTimeouts = { ...(options.phaseTimeouts ?? {}), ...(settings.phaseTimeouts ?? {}) }
   const steps = new Map(), blocks = new Map(), seenEvents = new Set(), emittedToolIds = new Set()
+  let storedCreateAttempted = false
   let exitReason = 'consumer-abandoned'
   let blockIndex = 0, bytes = 0, interactionId, lastEventId, status, usage, cancelled = false, finishedNormally = false, emitted = false, unindexedVisibleOutput = false, completedEvent = false, progressVersion = 0, indexedSnapshot
   const cloneStepState = state => ({
@@ -781,7 +782,10 @@ export async function* streamInteractions(options, settings) {
         }
       : settings.resolveImage
     const buildSettings = cachedResolveImage === settings.resolveImage ? settings : { ...settings, resolveImage: cachedResolveImage }
-    let currentBody = await buildInteractionRequest(options, buildSettings)
+    const fullBody = await buildInteractionRequest(options, buildSettings)
+    const history = settings.prepareHistory?.(options, fullBody)
+    let currentBody = history?.body ?? fullBody
+    let parentRejected = false
     let validatedFallbackUsed = false
     let initialRetries = 0
     let reconnects = 0, connections = 0, replayingWithoutCursor = false, lastDropFingerprint
@@ -801,6 +805,7 @@ export async function* streamInteractions(options, settings) {
               // so the hub claim stays active across Stop/shutdown until ID discovery settles.
               stream = await transport.create(currentBody, { signal: watchdog.signal })
             } else {
+              storedCreateAttempted = Boolean(history)
               stream = await watchdog.run(() => Promise.resolve(transport.create(currentBody, { signal: watchdog.signal })).then(source => {
                 if (watchdog.signal.aborted) closeIterator(source?.[Symbol.asyncIterator]?.() ?? source)
                 return source
@@ -851,9 +856,22 @@ export async function* streamInteractions(options, settings) {
         failure?.code === 'MODEL_NOT_FOUND' ||
         failure?.cause?.code === 'MODEL_NOT_FOUND' ||
         fetchErrorCodes(failure).includes('MODEL_NOT_FOUND')
+      // A rejected reference cannot have started a generation. Never repeat a
+      // stored POST on transport ambiguity, partial output or a stream error.
+      if (currentBody.previous_interaction_id && !parentRejected && !isModelNotFound &&
+          nextMode === 'create' && createFailedAtFetch && failure?.phase === 'fetch' &&
+          !interactionId && !emitted && !receivedStreamEvent &&
+          (failure.status === 404 || failure.status === 410 || failure.previousInteractionRejected)) {
+        signal?.throwIfAborted()
+        history.forget()
+        parentRejected = true
+        currentBody = validatedFallbackUsed ? downgradeToolChoiceToAuto(fullBody) : fullBody
+        settings.onCreateRetry?.({ trigger: 'retry-original', delayMs: 0 })
+        continue
+      }
       if (
         nextMode === 'create' &&
-        connections === 1 &&
+        connections === (parentRejected ? 2 : 1) &&
         createFailedAtFetch &&
         !validatedFallbackUsed &&
         options.toolChoice === undefined &&
@@ -966,16 +984,27 @@ export async function* streamInteractions(options, settings) {
     finishedNormally = true
     exitReason = 'completed'
     settings.onTerminal?.(status)
-    yield { type: 'finish', reason, ...(replaySteps.length ? { replayState: { response: { api: INTERACTIONS_REPLAY_API, provider: options.provider, model: options.model, route: settings.route, contentHash: contentHash(content), historyHash: historyHash(options.messages), steps: replaySteps } } } : {}) }
+    const replay = replaySteps.length ? {
+      api: INTERACTIONS_REPLAY_API, provider: options.provider, model: options.model, route: settings.route,
+      contentHash: contentHash(content), historyHash: historyHash(options.messages), steps: replaySteps,
+    } : undefined
+    if (replay && !signal?.aborted) history?.commit(interactionId, replay)
+    yield { type: 'finish', reason, ...(replay ? { replayState: { response: replay } } : {}) }
   } catch (error) {
     exitReason = interactionExitReason(error, signal)
     const aborted = exitReason === 'user-stop' || exitReason === 'host-shutdown'
     const retained = settings.background && interactionId && !terminal.has(status) && !cancelsRemoteInteraction(exitReason)
+    // DSH normally retries TRANSPORT, SERVER and TIMEOUT. With a stored POST
+    // those failures do not establish whether Google started a generation.
+    const uncertain = storedCreateAttempted && !aborted && !error.remoteTerminalError &&
+      error.requestSubmitted !== false && (interactionId || !error.status || error.status >= 500 || error.status === 408)
+    const code = retained ? 'ARGON_BACKGROUND_READ_INTERRUPTED' : aborted ? 'ABORTED'
+      : uncertain ? 'ARGON_VERTEX_OUTCOME_UNKNOWN' : error.code ?? 'ARGON_INTERACTIONS'
     let cancellationError = false
     if (cancelsRemoteInteraction(exitReason)) { try { await cancel() } catch { cancellationError = true } }
     for (const state of steps.values()) if (state.kind === 'thought' || state.kind === 'model_output') yield* closeText(state)
     if (usage) yield { type: 'usage', usage: usageOf(usage) }
-    yield { type: 'finish', reason: { kind: aborted ? 'aborted' : 'error', failure: { code: retained ? 'ARGON_BACKGROUND_READ_INTERRUPTED' : aborted ? 'ABORTED' : error.code ?? 'ARGON_INTERACTIONS', message: (error.message ?? 'Interactions request failed.') + (retained ? ' The remote task ID is retained; cloud status is unverified. Query or resume this task instead of creating another.' : '') + (cancellationError ? ' Remote cancellation is unconfirmed; the host retains its recovery record.' : ''), ...(error.status ? { status: error.status } : {}) } } }
+    yield { type: 'finish', reason: { kind: aborted ? 'aborted' : 'error', failure: { code, message: (error.message ?? 'Interactions request failed.') + (uncertain ? ' Vertex generation status is unknown. Check the remote request before resubmitting.' : '') + (retained ? ' The remote task ID is retained; cloud status is unverified. Query or resume this task instead of creating another.' : '') + (cancellationError ? ' Remote cancellation is unconfirmed; the host retains its recovery record.' : ''), ...(error.status ? { status: error.status } : {}) } } }
   } finally {
     if (!finishedNormally && exitReason === 'consumer-abandoned' && signal?.aborted) {
       exitReason = interactionExitReason(signal.reason, signal)

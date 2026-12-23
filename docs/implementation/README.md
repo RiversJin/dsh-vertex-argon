@@ -85,6 +85,10 @@ flowchart TD
 | `vertex_argon_responses` | `retainRawResponses: true` 才捕获新响应；最多 20 条、总计 64 MiB、单条 16 MiB、30 天 TTL 自动过期清理；关闭不清空未过期旧记录 |
 | `vertex_argon_interactions` | 后台创建锁与已知任务的恢复游标；未知创建不自动重发 |
 
+### Fork 的前台 Vertex 会话
+
+[vertex-history.js](../../vertex-history.js) 只在插件进程内保存按会话、提供方、模型、端点与凭据标识隔离的最新 ID、摘要和过期信息。复用前对照 DSH 历史、助手内容和渲染后的输入前缀。通过对完整输入和本轮原生响应步骤计算摘要，连续多次增量请求仍能验证最初的历史。诊断记录沿用实际出站请求体的字节数。关闭存储、后台执行、辅助任务和缺失会话标识的请求均不使用这张表。
+
 ## 5. 离线测试与依赖边界
 
 `npm test` 先加载 [offline-guard.mjs](<../../test/offline-guard.mjs>)，再加载 [host-loader.mjs](<../../test/host-loader.mjs>)。只允许测试进程自行创建的临时 IPv4 回环服务，禁止真实外网。Windows 受限沙盒禁止子进程时可改用 `--test-isolation=none` 同进程聚合执行：每个测试文件自行安装并恢复 `globalThis.fetch` 替身与 SDK 原型补丁，两种执行方式结果一致。测试数量与最终通过结果由负责人依据当轮日志补充到 [STATUS.md](<STATUS.md>)。

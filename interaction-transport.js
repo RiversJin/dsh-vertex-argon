@@ -234,6 +234,12 @@ export function createInteractionsTransport({ endpoint, getHeaders, fetchImpl = 
         })
         const rejected = transportError(causeChain, 'fetch', status, message)
         rejected.code = fallbackCode
+        // Keep only a boolean. Never expose a server message or a previous ID.
+        if (body?.previous_interaction_id && status === 400 &&
+            (errorObj?.param === 'previous_interaction_id' ||
+             (typeof errorObj?.message === 'string' && /\bprevious[_ ]?interaction[_ ]?id\b/i.test(errorObj.message)))) {
+          rejected.previousInteractionRejected = true
+        }
         if (primaryUpstreamCode) rejected.upstreamCode = primaryUpstreamCode
         if (upstreamCodes.length) rejected.upstreamCodes = [...upstreamCodes]
         if (retryDelayMs !== undefined) rejected.retryDelayMs = retryDelayMs

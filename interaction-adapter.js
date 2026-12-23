@@ -1,3 +1,4 @@
+import { VertexHistory } from './vertex-history.js'
 import { createGoogleConnection } from './google-connection.js'
 import { interactionImageRequestTarget } from './interaction-image.js'
 import { durableInteractionTransport } from './interaction-state.js'
@@ -34,7 +35,7 @@ export function assertInteractionOptions(options, cfg, route) {
   return { maxTokens: max, reasoning: level }
 }
 
-export function createInteractionsHandler({ ctx, GoogleGenAI, resolveSecret, getRoutes, taskHub, recordDiagnostic, responseHub, structuredOutput, fileSliceHub, getLiveConfig }) {
+export function createInteractionsHandler({ ctx, GoogleGenAI, resolveSecret, getRoutes, taskHub, recordDiagnostic, responseHub, structuredOutput, fileSliceHub, vertexHistory = new VertexHistory(), getLiveConfig }) {
   return async function* interactions(options, cfg) {
     const route = isGoogleApiModel(options.model) ? 'google-generative-ai' : 'google-vertex'
     const requestController = new AbortController()
@@ -247,6 +248,9 @@ export function createInteractionsHandler({ ctx, GoogleGenAI, resolveSecret, get
       }
       const transport = {
         async create(body, requestOptions) {
+          if (body.store && getLiveConfig && !getLiveConfig().allowInteractionStorage) {
+            throw new Error('Interaction storage consent changed before dispatch.')
+          }
           const trigger = nextCreateTrigger
           nextCreateTrigger = 'interaction-create'
           if (trigger !== 'interaction-create') resetObservedUsage()
@@ -305,7 +309,11 @@ export function createInteractionsHandler({ ctx, GoogleGenAI, resolveSecret, get
             })
           }
         : undefined
-      for await (const chunk of streamInteractions({ ...options, maxTokens: controls.maxTokens, messages, signal }, { route, upstreamModel, apiVersion: connection.apiVersion, ...controls, longDecode: cfg.longDecode, interactionsToolRetrieval: cfg.interactionsToolRetrieval, ...(options.phaseTimeouts ? { phaseTimeouts: options.phaseTimeouts } : {}), serviceTier: route === 'google-generative-ai' ? servicePolicy.tier : undefined, background: cfg.interactionsBackground, store: cfg.allowInteractionStorage, transport, resolveImage, ...(resolveToolSlices ? { resolveToolSlices } : {}), structuredOutput, onEvent: observed, onCaptureSnapshot: captureObservedSnapshot, onRestoreSnapshot: restoreObservedSnapshot, onResetObserver: resetObservedUsage, onReconnectDelay: ms => { pendingBackoffMs = ms }, onCreateRetry: ({ trigger }) => { nextCreateTrigger = trigger }, onTerminal: () => { complete = true }, onExit: reason => { exitReason = reason } })) {
+      const prepareHistory = cfg.vertexIncremental && cfg.allowInteractionStorage &&
+        route === 'google-vertex' && !cfg.interactionsBackground
+        ? (request, body) => vertexHistory.prepare(request, connection, body)
+        : undefined
+      for await (const chunk of streamInteractions({ ...options, maxTokens: controls.maxTokens, messages, signal }, { route, upstreamModel, apiVersion: connection.apiVersion, ...controls, longDecode: cfg.longDecode, interactionsToolRetrieval: cfg.interactionsToolRetrieval, ...(options.phaseTimeouts ? { phaseTimeouts: options.phaseTimeouts } : {}), serviceTier: route === 'google-generative-ai' ? servicePolicy.tier : undefined, background: cfg.interactionsBackground, store: cfg.allowInteractionStorage, prepareHistory, transport, resolveImage, ...(resolveToolSlices ? { resolveToolSlices } : {}), structuredOutput, onEvent: observed, onCaptureSnapshot: captureObservedSnapshot, onRestoreSnapshot: restoreObservedSnapshot, onResetObserver: resetObservedUsage, onReconnectDelay: ms => { pendingBackoffMs = ms }, onCreateRetry: ({ trigger }) => { nextCreateTrigger = trigger }, onTerminal: () => { complete = true }, onExit: reason => { exitReason = reason } })) {
         if (chunk.type === 'usage') {
           recordUsage()
           // Only an observed first-hop input watermark can be normalized for the

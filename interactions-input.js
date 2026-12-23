@@ -637,7 +637,7 @@ function findUnclaimedToolResultIndex(messages, startIndex, toolCallId, claimedT
   return -1
 }
 
-// The local DSH history is authoritative. No previous_interaction_id is reused.
+// Always build the authoritative local history before considering Vertex reuse.
 // Native replay steps are bound to the exact visible blocks, model and provider.
 // Completed foreign-protocol tool rounds become a textual transcript, never
 // forged function calls or fake thought signatures.

@@ -7,9 +7,9 @@ const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
 const text = node => (node?.children ?? []).map(child => typeof child === 'object' ? text(child) : String(child ?? '')).join(' ')
 const watermark = view => view.nodes.find(node => node.props.className === 'ag-token-watermark')
 const choose = (view, id = requestId) => view.nodes.find(node => node.props['data-request-id'] === id).props.onClick()
-const hop = index => ({ hopIndex: index, trigger: index === 1 ? 'initial' : 'checkpoint-reconnect', status: 200, streamErrorStatus: 503, errorPhase: 'stream', backoffDelayMs: 1500, chunkCount: 0, hasCheckpoint: false, finishReason: 'STOP', errorCodes: ['UNAVAILABLE'], durationMs: 321 })
+const hop = index => ({ hopIndex: index, bodyBytes: 313, trigger: index === 1 ? 'initial' : 'checkpoint-reconnect', status: 200, streamErrorStatus: 503, errorPhase: 'stream', backoffDelayMs: 1500, chunkCount: 0, hasCheckpoint: false, finishReason: 'STOP', errorCodes: ['UNAVAILABLE'], durationMs: 321 })
 
-for (const language of ['zh', 'en']) test('Debug summary, watermark and all 12 hop columns are complete: ' + language, async () => {
+for (const language of ['zh', 'en']) test('Debug summary, watermark and all 13 hop columns are complete: ' + language, async () => {
   const f = fixture({ language })
   const record = { ...row(), protocol: 'generate-content', thinkingLevel: 'HIGH', outcome: 'error', failureCategory: 'stream-error', durationMs: 1234, hopCount: 40,
     tokenUsage: { reportedInputTokens: 100, reportedCacheTokens: 0, outputTokens: 20, thoughtsTokens: 3, totalTokens: 123, billedPromptTokens: 900, billedTotalTokens: 923 },
@@ -21,10 +21,10 @@ for (const language of ['zh', 'en']) test('Debug summary, watermark and all 12 h
     assert.deepEqual(view.nodes.filter(n => n.props['data-summary-field']).map(n => n.props['data-summary-field']), ['id', 'route', 'protocol', 'thinkingLevel', 'outcome', 'failureCategory', 'durationMs', 'finishReason', 'association', 'cacheHitRate', 'billedCacheHitRate'])
     for (const value of [requestId, 'Gemini API', 'generate-content', 'HIGH', 'error', 'stream-error', '1.23s', 'STOP', f.dictionary.inspectorAssociated, f.dictionary.inspectorCacheHitRate, f.dictionary.inspectorCumulativeCacheHitRate]) assert.ok(view.text.includes(value), value)
     assert.equal(text(watermark(view)), 'In: 100 · Cache: 0 · Out: 20 · Think: 3 · Total: 123 · Cache Hit: 0.0% · Billed In: 900 · Billed Cache: — · Billed Total: 923 · Billed Cache Hit: —')
-    assert.deepEqual(view.nodes.filter(n => n.type === 'th').map(text), ['#hopIndex', 'trigger', 'status', 'streamErrorStatus', 'errorPhase', 'backoffDelayMs', 'chunkCount', 'hasCheckpoint', 'finishReason', 'errorCodes', 'durationMs', f.dictionary.inspectorCacheHitRate])
+    assert.deepEqual(view.nodes.filter(n => n.type === 'th').map(text), ['#hopIndex', 'trigger', 'bodyBytes', 'status', 'streamErrorStatus', 'errorPhase', 'backoffDelayMs', 'chunkCount', 'hasCheckpoint', 'finishReason', 'errorCodes', 'durationMs', f.dictionary.inspectorCacheHitRate])
     assert.equal(view.nodes.filter(n => n.props['data-hop-index']).length, 40, 'no 12-row preview truncation')
-    assert.equal(view.nodes.filter(n => n.type === 'td').length, 480)
-    assert.deepEqual(view.nodes.filter(n => n.type === 'td').slice(0, 12).map(text), ['1', 'initial', '200', '503', 'stream', '1500', '0', 'false', 'STOP', 'UNAVAILABLE', '321', '—'])
+    assert.equal(view.nodes.filter(n => n.type === 'td').length, 520)
+    assert.deepEqual(view.nodes.filter(n => n.type === 'td').slice(0, 13).map(text), ['1', 'initial', '313', '200', '503', 'stream', '1500', '0', 'false', 'STOP', 'UNAVAILABLE', '321', '—'])
     assert.ok(view.text.includes(f.dictionary.diagHopsDroppedPrefix + '2' + f.dictionary.diagHopsDroppedSuffix))
     const disclosure = view.nodes.find(n => n.type === 'details' && n.children.some(c => c?.type === 'summary' && text(c) === f.dictionary.inspectorSummary))
     assert.ok(disclosure); assert.equal(disclosure.props.open, undefined)
